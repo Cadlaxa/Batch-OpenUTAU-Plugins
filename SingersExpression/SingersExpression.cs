@@ -1,13 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Editing;
+using OpenUtau.Core.Execution;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
+using Serilog;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
-using Serilog;
 
 namespace SingersExpression;
 
@@ -28,7 +32,7 @@ public class ExpressionsConfig {
 }
 
 public class SingersExpressionPlugin : BatchEdit {
-    public virtual string Name => "Load Singer Expressions";
+    public virtual string Name => "Load Singer Expressions v1.1";
 
     private ExpressionsConfig LoadConfig(string path) {
         if (!File.Exists(path)) return null;
@@ -45,12 +49,22 @@ public class SingersExpressionPlugin : BatchEdit {
         }
     }
 
-    public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-        var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-        if (notes.Count == 0) return;
+    public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+        if (!doc.TryGetVoicePart(partId, out var part) || part == null) return;
 
-        var track = project.tracks[part.trackNo];
-        var singer = track.Singer;
+        var selectedSet = selectedNoteIds.Count > 0 ? new HashSet<Guid>(selectedNoteIds) : null;
+        var targetNoteIndices = new List<int>();
+        for (int idx = 0; idx < part.Notes.Length; idx++) {
+            if (selectedSet == null || selectedSet.Contains(part.Notes[idx].Id)) {
+                targetNoteIndices.Add(idx);
+            }
+        }
+        if (targetNoteIndices.Count == 0) return;
+
+        var track = doc.GetTrackByNo(part.TrackNo);
+        var singer = track != null && !string.IsNullOrEmpty(track.SingerId)
+            ? SingerManager.Inst.GetSinger(track.SingerId)
+            : null;
 
         ExpressionsConfig currentConfig = null;
 
@@ -83,7 +97,9 @@ public class SingersExpressionPlugin : BatchEdit {
             return;
         }
 
-        docManager.StartUndoGroup("command.batch.plugin", true);
+        // Build updated/new ExpressionDescriptorDoc entries
+        var newDescriptors = new Dictionary<string, ExpressionDescriptorDoc>();
+        var phonemeExpressionsToApply = new List<(string abbr, float defaultValue)>();
 
         foreach (var kvp in currentConfig.expressions) {
             var expr = kvp.Value;
@@ -96,61 +112,102 @@ public class SingersExpressionPlugin : BatchEdit {
                 expType = UExpressionType.Curve;
             }
 
-            if (project.expressions.TryGetValue(abbr, out var existingDescriptor)) {
-                // UPDATE EXISTING: Override the min, max, default values, and type
-                existingDescriptor.min = expr.min;
-                existingDescriptor.max = expr.max;
-                existingDescriptor.defaultValue = expr.default_value;
-                existingDescriptor.name = expr.name;
-                existingDescriptor.type = expType;
-                existingDescriptor.isFlag = expr.is_flag;
-                existingDescriptor.flag = expr.flag;
-                
-                if (expr.options != null && expr.options.Count > 0) {
-                    existingDescriptor.options = expr.options.ToArray();
-                }
-            } else {
-                var descriptor = new UExpressionDescriptor(expr.name, abbr, expr.min, expr.max, expr.default_value) {
-                    type = expType,
-                    isFlag = expr.is_flag,
-                    flag = expr.flag
-                };
+            bool hasExisting = doc.TryGetExpression(abbr, out var existing);
 
-                if (expr.options != null && expr.options.Count > 0) {
-                    descriptor.options = expr.options.ToArray();
-                }
+            var options = (expr.options != null && expr.options.Count > 0)
+                ? expr.options.ToImmutableArray()
+                : (hasExisting && !existing.Options.IsDefault
+                    ? existing.Options
+                    : ImmutableArray<string>.Empty);
 
-                project.expressions.Add(abbr, descriptor);
+            var descriptor = new ExpressionDescriptorDoc(
+                Name: expr.name,
+                Abbr: abbr,
+                Type: expType,
+                Min: expr.min,
+                Max: expr.max,
+                DefaultValue: expr.default_value,
+                CustomDefaultValue: hasExisting ? existing.CustomDefaultValue : expr.default_value,
+                IsFlag: expr.is_flag,
+                Flag: expr.flag ?? string.Empty,
+                Options: options,
+                SkipOutputIfDefault: hasExisting ? existing.SkipOutputIfDefault : false);
+
+            newDescriptors[abbr] = descriptor;
+
+            if (!doc.TryGetExpression(abbr, out _)) {
                 Log.Information($"[SingersExpression] Registered new expression: {expr.name} ({abbr})");
             }
+
+            if (expType != UExpressionType.Curve) {
+                phonemeExpressionsToApply.Add((abbr, expr.default_value));
+            }
         }
 
+        // Gather resolved phoneme counts from WorkGraph, grouped by noteIndex
+        var phoneCountsByNoteIndex = new Dictionary<int, int>();
+        if (AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var phrases)) {
+            foreach (var phrase in phrases) {
+                foreach (var phone in phrase.phones) {
+                    if (phone.noteIndex < 0) continue;
+                    phoneCountsByNoteIndex[phone.noteIndex] =
+                        phoneCountsByNoteIndex.TryGetValue(phone.noteIndex, out int count) ? count + 1 : 1;
+                }
+            }
+        }
+
+        var replacedAbbrs = new HashSet<string>(phonemeExpressionsToApply.Select(e => e.abbr));
+        var updatesByNoteId = new Dictionary<Guid, List<NoteExpressionDoc>>();
         int modifiedCount = 0;
 
-        foreach (var note in notes) {
-            var notePhonemes = part.phonemes.Where(p => p.Parent == note).OrderBy(p => p.index).ToList();
-            if (notePhonemes.Count == 0) continue;
-
-            foreach (var kvp in currentConfig.expressions) {
-                var expr = kvp.Value;
-                string abbr = expr.abbr ?? kvp.Key;
-
-                if (string.Equals(expr.type, "Curve", StringComparison.OrdinalIgnoreCase)) {
-                    continue; 
-                }
-
-                float?[] pValues = new float?[notePhonemes.Count];
-                for (int i = 0; i < notePhonemes.Count; i++) {
-                    pValues[i] = expr.default_value;
-                }
-
-                docManager.ExecuteCmd(new SetNoteExpressionCommand(
-                    project, track, part, note, abbr, pValues));
+        foreach (int noteIndex in targetNoteIndices) {
+            if (!phoneCountsByNoteIndex.TryGetValue(noteIndex, out int phoneCount) || phoneCount == 0) {
+                continue;
             }
-            
-            modifiedCount++;
+
+            var newExps = new List<NoteExpressionDoc>(phoneCount * phonemeExpressionsToApply.Count);
+            foreach (var (abbr, defaultValue) in phonemeExpressionsToApply) {
+                for (int i = 0; i < phoneCount; i++) {
+                    newExps.Add(new NoteExpressionDoc(i, abbr, defaultValue));
+                }
+            }
+
+            if (newExps.Count > 0) {
+                updatesByNoteId[part.Notes[noteIndex].Id] = newExps;
+                modifiedCount++;
+            }
         }
 
-        docManager.EndUndoGroup();
+        docManager.ExecuteDocEdit(current => {
+            var expressionsList = current.Expressions.ToList();
+            foreach (var (abbr, descriptor) in newDescriptors) {
+                int idx = expressionsList.FindIndex(kv => kv.Key == abbr);
+                var pair = new KeyValuePair<string, ExpressionDescriptorDoc>(abbr, descriptor);
+                if (idx >= 0) {
+                    expressionsList[idx] = pair;
+                } else {
+                    expressionsList.Add(pair);
+                }
+            }
+            var updated = current with { Expressions = expressionsList.ToImmutableArray() };
+
+            if (updatesByNoteId.Count == 0) {
+                return updated;
+            }
+
+            return ProjectDocReducers.UpdateVoicePart(updated, partId, vp => {
+                var notes = vp.Notes.Select(n => {
+                    if (!updatesByNoteId.TryGetValue(n.Id, out var replacement)) {
+                        return n;
+                    }
+                    var kept = n.PhonemeExpressions.Where(e => !replacedAbbrs.Contains(e.Abbr)).ToList();
+                    kept.AddRange(replacement);
+                    return n with { PhonemeExpressions = kept.ToImmutableArray() };
+                }).ToImmutableArray();
+                return vp with { Notes = notes };
+            });
+        }, nameKey: "command.batch.plugin");
+
+        Log.Information($"[SingersExpression] Updated {newDescriptors.Count} expressions and applied defaults to {modifiedCount} notes.");
     }
 }

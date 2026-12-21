@@ -88,6 +88,14 @@
           }
         }
       },
+      "MathNet.Numerics/5.0.0": {
+        "runtime": {
+          "lib/net6.0/MathNet.Numerics.dll": {
+            "assemblyVersion": "5.0.0.0",
+            "fileVersion": "5.0.0.0"
+          }
+        }
+      },
       "Melanchall.DryWetMidi/7.2.0": {
         "runtime": {
           "lib/netstandard2.0/Melanchall.DryWetMidi.dll": {
@@ -487,14 +495,11 @@
           }
         }
       },
-      "SharpCompress/0.38.0": {
-        "dependencies": {
-          "ZstdSharp.Port": "0.8.1"
-        },
+      "SharpCompress/0.48.1": {
         "runtime": {
           "lib/net8.0/SharpCompress.dll": {
-            "assemblyVersion": "0.38.0.0",
-            "fileVersion": "0.38.0.0"
+            "assemblyVersion": "0.48.1.0",
+            "fileVersion": "0.48.1.0"
           }
         }
       },
@@ -1301,20 +1306,13 @@
           }
         }
       },
-      "ZstdSharp.Port/0.8.1": {
-        "runtime": {
-          "lib/net8.0/ZstdSharp.dll": {
-            "assemblyVersion": "0.8.1.0",
-            "fileVersion": "0.8.1.0"
-          }
-        }
-      },
       "OpenUtau.Core/1.0.0": {
         "dependencies": {
           "BunLabs.NAudio.Flac": "2.0.1",
           "Concentus.Oggfile": "1.0.6",
           "Ignore": "0.1.50",
           "K4os.Hash.xxHash": "1.0.8",
+          "MathNet.Numerics": "5.0.0",
           "Melanchall.DryWetMidi": "7.2.0",
           "Microsoft.ML.OnnxRuntime.DirectML": "1.23.0",
           "NAudio": "2.2.1",
@@ -1327,7 +1325,7 @@
           "Newtonsoft.Json": "13.0.3",
           "NumSharp": "0.30.0",
           "Serilog": "4.1.0",
-          "SharpCompress": "0.38.0",
+          "SharpCompress": "0.48.1",
           "System.Buffers": "4.6.0",
           "System.ComponentModel.Annotations": "5.0.0",
           "System.IO.Packaging": "9.0.2",
@@ -1409,6 +1407,13 @@
       "sha512": "sha512-Wp2F7BamQ2Q/7Hk834nV9vRQapgcr8kgv9Jvfm8J3D0IhDqZMMl+a2yxUq5ltJitvXvQfB8W6K4F4fCbw/P6YQ==",
       "path": "k4os.hash.xxhash/1.0.8",
       "hashPath": "k4os.hash.xxhash.1.0.8.nupkg.sha512"
+    },
+    "MathNet.Numerics/5.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-pg1W2VwaEQMAiTpGK840hZgzavnqjlCMTVSbtVCXVyT+7AX4mc1o89SPv4TBlAjhgCOo9c1Y+jZ5m3ti2YgGgA==",
+      "path": "mathnet.numerics/5.0.0",
+      "hashPath": "mathnet.numerics.5.0.0.nupkg.sha512"
     },
     "Melanchall.DryWetMidi/7.2.0": {
       "type": "package",
@@ -1732,12 +1737,12 @@
       "path": "serilog/4.1.0",
       "hashPath": "serilog.4.1.0.nupkg.sha512"
     },
-    "SharpCompress/0.38.0": {
+    "SharpCompress/0.48.1": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-8i6KqjAFI3mvya8W8rnQrf5h4vz6ilw4zqk2AzInVqqqZ25TD6fmVeYBnlisjTWwP26eltZc0buSmJ8a3YIGxg==",
-      "path": "sharpcompress/0.38.0",
-      "hashPath": "sharpcompress.0.38.0.nupkg.sha512"
+      "sha512": "sha512-SqGaVniGG943Gph/gHhUQUiZPyC7y0tXZyMf0/B2oGsMav9dqs7JJOuUA+xOkwKYaWM2TM7aZQjNK91f4bX71A==",
+      "path": "sharpcompress/0.48.1",
+      "hashPath": "sharpcompress.0.48.1.nupkg.sha512"
     },
     "System.AppContext/4.3.0": {
       "type": "package",
@@ -2277,13 +2282,6 @@
       "sha512": "sha512-qeX0XhzOIcQEvnI5JxnPaIwcINwyY4Qy/LXhSfsdHkFrl9F41AT52UFfy2nIE7kgrhMg+cP7xuS+GtPJhmHmTA==",
       "path": "yamldotnet/15.1.2",
       "hashPath": "yamldotnet.15.1.2.nupkg.sha512"
-    },
-    "ZstdSharp.Port/0.8.1": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-19tNz33kn2EkyViFXuxfVn338UJaRmkwBphVqP2dVJIYQUQgFrgG5h061mxkRRg1Ax6r+6WOj1FxaFZ5qaWqqg==",
-      "path": "zstdsharp.port/0.8.1",
-      "hashPath": "zstdsharp.port.0.8.1.nupkg.sha512"
     },
     "OpenUtau.Core/1.0.0": {
       "type": "project",

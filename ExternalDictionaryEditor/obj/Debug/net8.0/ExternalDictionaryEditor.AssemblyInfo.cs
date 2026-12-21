@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ExternalDictionaryEditor")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6f0cb5c2aa676cc226f55bf5e0f72588f2cc7364")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+211aa7239df0d02f8716443b4046276cab757412")]
 [assembly: System.Reflection.AssemblyProductAttribute("ExternalDictionaryEditor")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ExternalDictionaryEditor")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

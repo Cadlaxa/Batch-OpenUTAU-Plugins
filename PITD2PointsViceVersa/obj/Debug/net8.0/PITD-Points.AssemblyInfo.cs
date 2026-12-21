@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("PITD-Points")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cc6c964940a1ce6c2b88a564ed4faa7258b16c88")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cf2a1455c4574a95d013c8e7f2d78ab338b9f128")]
 [assembly: System.Reflection.AssemblyProductAttribute("PITD-Points")]
 [assembly: System.Reflection.AssemblyTitleAttribute("PITD-Points")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

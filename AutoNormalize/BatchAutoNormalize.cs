@@ -1,13 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Editing;
+using OpenUtau.Core.Execution;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
+using Serilog;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
-using Serilog;
 
 namespace AutoNormalize;
 
@@ -27,13 +31,14 @@ public class SpecificValueDef {
 }
 
 public class PhonemeConfig {
+    public bool use_vol { get; set; } = false;
     public List<SymbolDef> symbols { get; set; } = new List<SymbolDef>();
     public List<ValueDef> values { get; set; } = new List<ValueDef>();
     public List<SpecificValueDef> specific_values { get; set; } = new List<SpecificValueDef>();
 }
 
 public class AutoNormalizePFlag : BatchEdit {
-    public virtual string Name => "Batch Auto Normalize (P Flag) v1.1";
+    public virtual string Name => "Batch Auto Normalize (P Flag) v1.2";
 
     private PhonemeConfig LoadConfig(string path) {
         if (!File.Exists(path)) return null;
@@ -52,7 +57,7 @@ public class AutoNormalizePFlag : BatchEdit {
 
     // Strips Voicebank-specific prefixes (like "_") and suffixes (like "C4", "_Power")
     private string GetPureAlias(string rawAlias, USinger singer) {
-        if (string.IsNullOrWhiteSpace(rawAlias) || singer == null || singer.Subbanks == null) 
+        if (string.IsNullOrWhiteSpace(rawAlias) || singer == null || singer.Subbanks == null)
             return rawAlias;
 
         string cleanAlias = rawAlias;
@@ -66,14 +71,14 @@ public class AutoNormalizePFlag : BatchEdit {
         foreach (var suffix in suffixes) {
             if (cleanAlias.EndsWith(suffix)) {
                 cleanAlias = cleanAlias.Substring(0, cleanAlias.Length - suffix.Length);
-                break; 
+                break;
             }
         }
 
         foreach (var prefix in prefixes) {
             if (cleanAlias.StartsWith(prefix)) {
                 cleanAlias = cleanAlias.Substring(prefix.Length);
-                break; 
+                break;
             }
         }
 
@@ -110,10 +115,10 @@ public class AutoNormalizePFlag : BatchEdit {
         if (string.IsNullOrWhiteSpace(cleanAlias) || config == null) return false;
 
         var parts = cleanAlias.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-        
+
         // Strip leading boundary/ending symbols (like '-' in '- a')
         var coreParts = parts.Where(p => GetSymbolType(p, config) != "ending").ToList();
-        if (coreParts.Count < 2) return false; 
+        if (coreParts.Count < 2) return false;
 
         string firstType = GetSymbolType(coreParts[0], config);
         string lastType = GetSymbolType(coreParts[coreParts.Count - 1], config);
@@ -130,18 +135,8 @@ public class AutoNormalizePFlag : BatchEdit {
         return config?.values?.FirstOrDefault(x => string.Equals(x.type.Trim(), type.Trim(), StringComparison.OrdinalIgnoreCase))?.value;
     }
 
-    public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-        var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-        if (notes.Count == 0) return;
-
-        string targetExpression = "norm"; 
-
-        if (!project.expressions.ContainsKey(targetExpression)) {
-            Log.Error($"[AutoNormalize] Aborted: Expression '{targetExpression}' not found.");
-            return;
-        }
-
-        string pluginDir = PathManager.Inst.PluginsPath; 
+    public PhonemeConfig LoadEffectiveConfig(USinger singer) {
+        string pluginDir = PathManager.Inst.PluginsPath;
         string defaultConfigPath = Path.Combine(pluginDir, "normalize-config.yaml");
 
         if (!File.Exists(defaultConfigPath)) {
@@ -157,9 +152,6 @@ public class AutoNormalizePFlag : BatchEdit {
 
         PhonemeConfig currentConfig = LoadConfig(defaultConfigPath) ?? new PhonemeConfig();
 
-        var track = project.tracks[part.trackNo];
-        var singer = track.Singer;
-
         if (singer != null && !string.IsNullOrEmpty(singer.Location)) {
             string singerConfigPath = Path.Combine(singer.Location, "normalize-config.yaml");
             var vbConfig = LoadConfig(singerConfigPath);
@@ -168,56 +160,110 @@ public class AutoNormalizePFlag : BatchEdit {
             }
         }
 
-        docManager.StartUndoGroup("command.batch.plugin", true);
-        int modifiedCount = 0;
+        return currentConfig;
+    }
 
-        foreach (var note in notes) {
-            var notePhonemes = part.phonemes.Where(p => p.Parent == note).OrderBy(p => p.index).ToList();
-            if (notePhonemes.Count == 0) continue;
+    public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+        if (!doc.TryGetVoicePart(partId, out var part) || part == null) return;
 
-            float?[] pValues = new float?[notePhonemes.Count];
+        var selectedSet = selectedNoteIds.Count > 0 ? new HashSet<Guid>(selectedNoteIds) : null;
+        var targetNoteIndices = new List<int>();
+        for (int idx = 0; idx < part.Notes.Length; idx++) {
+            if (selectedSet == null || selectedSet.Contains(part.Notes[idx].Id)) {
+                targetNoteIndices.Add(idx);
+            }
+        }
+        if (targetNoteIndices.Count == 0) return;
 
-            float baseFallback = GetTypeValue("vowel", currentConfig) ?? 86f;
+        var track = doc.GetTrackByNo(part.TrackNo);
+        var singer = track != null && !string.IsNullOrEmpty(track.SingerId)
+            ? SingerManager.Inst.GetSinger(track.SingerId)
+            : null;
 
+        PhonemeConfig currentConfig = LoadEffectiveConfig(singer);
+
+        string targetExpression = currentConfig.use_vol ? "vol" : "norm";
+        if (!doc.TryGetExpression(targetExpression, out _)) {
+            Log.Error($"[AutoNormalize] Aborted: Expression '{targetExpression}' not found.");
+            return;
+        }
+
+        // Gather resolved RenderPhones from WorkGraph, grouped by noteIndex
+        var phonesByNoteIndex = new Dictionary<int, List<(int absPos, string phoneme)>>();
+        if (AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var phrases)) {
+            foreach (var phrase in phrases) {
+                foreach (var phone in phrase.phones) {
+                    if (phone.noteIndex < 0) continue;
+                    if (!phonesByNoteIndex.TryGetValue(phone.noteIndex, out var list)) {
+                        list = new List<(int, string)>();
+                        phonesByNoteIndex[phone.noteIndex] = list;
+                    }
+                    list.Add((phrase.position + phone.position, phone.phoneme));
+                }
+            }
+        }
+
+        float baseFallback = GetTypeValue("vowel", currentConfig) ?? 86f;
+        var updatesByNoteId = new Dictionary<Guid, List<NoteExpressionDoc>>();
+
+        foreach (int noteIndex in targetNoteIndices) {
+            if (!phonesByNoteIndex.TryGetValue(noteIndex, out var notePhonemes) || notePhonemes.Count == 0) {
+                continue;
+            }
+
+            notePhonemes.Sort((a, b) => a.absPos.CompareTo(b.absPos));
+
+            var newExps = new List<NoteExpressionDoc>(notePhonemes.Count);
             for (int i = 0; i < notePhonemes.Count; i++) {
                 string rawAlias = notePhonemes[i].phoneme;
                 string cleanAlias = GetPureAlias(rawAlias, singer);
-                
-                // 1. Check Specific Values first (exact raw alias override)
+
+                float val;
+                // Check Specific Values first (exact raw alias override)
                 float? specificVal = GetSpecificValue(rawAlias, cleanAlias, currentConfig);
-                
                 if (specificVal.HasValue) {
-                    pValues[i] = specificVal.Value;
+                    val = specificVal.Value;
                 }
-                // 2. If it is a VC, calculate the average between its symbols
+                // If it is a VC, calculate the average between its symbols
                 else if (CheckIfVC(cleanAlias, currentConfig)) {
                     var parts = cleanAlias.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                                           .Where(p => GetSymbolType(p, currentConfig) != "ending")
-                                           .ToArray();
-                    
+                        .Where(p => GetSymbolType(p, currentConfig) != "ending")
+                        .ToArray();
+
                     string firstType = GetSymbolType(parts[0], currentConfig);
                     string lastType = GetSymbolType(parts[parts.Length - 1], currentConfig);
 
                     float prevValue = GetTypeValue(firstType, currentConfig) ?? baseFallback;
                     float nextValue = GetTypeValue(lastType, currentConfig) ?? baseFallback;
-                    
-                    float middleValue = ((prevValue + nextValue) / 2f);
-                    pValues[i] = Math.Min(100f, middleValue);
-                } 
+
+                    val = Math.Min(100f, (prevValue + nextValue) / 2f);
+                }
                 // 3. Standard priority logic fallback
                 else {
-                    float? flagValue = GetStandardAliasValue(cleanAlias, currentConfig);
-                    pValues[i] = flagValue ?? baseFallback; 
+                    val = GetStandardAliasValue(cleanAlias, currentConfig) ?? baseFallback;
                 }
+
+                newExps.Add(new NoteExpressionDoc(i, targetExpression, val));
             }
 
-            docManager.ExecuteCmd(new SetNoteExpressionCommand(
-                project, track, part, note, targetExpression, pValues));
-            
-            modifiedCount++;
+            updatesByNoteId[part.Notes[noteIndex].Id] = newExps;
         }
 
-        docManager.EndUndoGroup();
+        if (updatesByNoteId.Count == 0) return;
+
+        docManager.ExecuteDocEdit(current =>
+            ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var notes = vp.Notes.Select(n => {
+                    if (!updatesByNoteId.TryGetValue(n.Id, out var replacement)) {
+                        return n;
+                    }
+                    var kept = n.PhonemeExpressions.Where(e => e.Abbr != targetExpression).ToList();
+                    kept.AddRange(replacement);
+                    return n with { PhonemeExpressions = kept.ToImmutableArray() };
+                }).ToImmutableArray();
+                return vp with { Notes = notes };
+            }),
+            nameKey: "command.batch.plugin");
     }
 
     private float? GetStandardAliasValue(string cleanAlias, PhonemeConfig config) {

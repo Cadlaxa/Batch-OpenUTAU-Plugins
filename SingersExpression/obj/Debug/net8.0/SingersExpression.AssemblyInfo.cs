@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SingersExpression")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+962e7855771fb61992995b7e60c3e39330adb2ad")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cf2a1455c4574a95d013c8e7f2d78ab338b9f128")]
 [assembly: System.Reflection.AssemblyProductAttribute("SingersExpression")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SingersExpression")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

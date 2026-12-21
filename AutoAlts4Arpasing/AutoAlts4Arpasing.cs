@@ -1,19 +1,23 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Editing;
+using OpenUtau.Core.Execution;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using Serilog;
 
 namespace AutoAltParam;
 
 public class AutoContextualAltPlugin : BatchEdit {
-    public virtual string Name => "Batch Auto Contextual Alts";
+    public virtual string Name => "Batch Auto Contextual Alts (v1.1)";
 
     private string GetPureAlias(string rawAlias, USinger singer) {
-        if (string.IsNullOrWhiteSpace(rawAlias) || singer == null || singer.Subbanks == null) 
+        if (string.IsNullOrWhiteSpace(rawAlias) || singer == null || singer.Subbanks == null)
             return rawAlias;
 
         string cleanAlias = rawAlias;
@@ -25,7 +29,7 @@ public class AutoContextualAltPlugin : BatchEdit {
         foreach (var suffix in suffixes) {
             if (cleanAlias.EndsWith(suffix)) {
                 cleanAlias = cleanAlias.Substring(0, cleanAlias.Length - suffix.Length);
-                break; 
+                break;
             }
         }
 
@@ -36,7 +40,7 @@ public class AutoContextualAltPlugin : BatchEdit {
         foreach (var prefix in prefixes) {
             if (cleanAlias.StartsWith(prefix)) {
                 cleanAlias = cleanAlias.Substring(prefix.Length);
-                break; 
+                break;
             }
         }
         cleanAlias = System.Text.RegularExpressions.Regex.Replace(cleanAlias, @"\s*\d+$", "");
@@ -60,12 +64,12 @@ public class AutoContextualAltPlugin : BatchEdit {
 
     private string FormatForChunking(string cleanAlias, USinger singer) {
         if (string.IsNullOrEmpty(cleanAlias)) return "";
-        
+
         string pure = cleanAlias.ToLower();
         pure = pure.Replace("-", "").Trim();
         pure = pure.Replace(" ", "_");
         while (pure.Contains("__")) pure = pure.Replace("__", "_");
-        
+
         return pure;
     }
 
@@ -91,7 +95,7 @@ public class AutoContextualAltPlugin : BatchEdit {
         string prevChunk = FormatForChunking(prevCleanAlias, singer);
         string currChunk = FormatForChunking(cleanAlias, singer);
         string nextChunk = FormatForChunking(nextCleanAlias, singer);
-        
+
         string prevWav = prevOto?.File;
 
         int bestAlt = 0;
@@ -108,7 +112,7 @@ public class AutoContextualAltPlugin : BatchEdit {
                 string testWavNorm = Path.GetFileNameWithoutExtension(testWav).ToLower()
                     .Replace("-", "").Trim().Replace(" ", "_");
                 while (testWavNorm.Contains("__")) testWavNorm = testWavNorm.Replace("__", "_");
-                string paddedWav = $"_{testWavNorm}_"; 
+                string paddedWav = $"_{testWavNorm}_";
 
                 // Is the filename phonetic (has letters), or csv format (10.wav etc)
                 bool isPhonetic = testWavNorm.Any(char.IsLetter);
@@ -120,7 +124,7 @@ public class AutoContextualAltPlugin : BatchEdit {
                         if (TryGetMappedOtoAnyFormat(singer, nextCleanAlias.ToLower(), nextAlt, tone, color, out var nextOto)) {
                             if (string.Equals(nextOto.File, testWav, StringComparison.OrdinalIgnoreCase)) {
                                 nextBaton = true;
-                                break; 
+                                break;
                             }
                         }
                     }
@@ -153,7 +157,7 @@ public class AutoContextualAltPlugin : BatchEdit {
                 if (score > highestScore) {
                     highestScore = score;
                     bestAlt = alt;
-                    chosenOto = testOto; 
+                    chosenOto = testOto;
                 }
             }
         }
@@ -164,46 +168,80 @@ public class AutoContextualAltPlugin : BatchEdit {
         return highestScore >= 0 ? bestAlt : 0;
     }
 
-    public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-        var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-        if (notes.Count == 0) return;
+    public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+        if (!doc.TryGetVoicePart(partId, out var part) || part == null) return;
 
-        // process notes left-to-right across the timeline
-        var sortedNotes = notes.OrderBy(n => n.position).ToList();
+        var selectedSet = selectedNoteIds.Count > 0 ? new HashSet<Guid>(selectedNoteIds) : null;
+        var targetNotes = new List<(int noteIndex, NoteDoc note)>();
+        for (int idx = 0; idx < part.Notes.Length; idx++) {
+            var n = part.Notes[idx];
+            if (selectedSet == null || selectedSet.Contains(n.Id)) {
+                targetNotes.Add((idx, n));
+            }
+        }
+        if (targetNotes.Count == 0) return;
 
-        var track = project.tracks[part.trackNo];
-        var singer = track.Singer;
+        // Process notes left-to-right across the timeline
+        targetNotes.Sort((a, b) => a.note.Position.CompareTo(b.note.Position));
+
+        var track = doc.GetTrackByNo(part.TrackNo);
+        var singer = track != null && !string.IsNullOrEmpty(track.SingerId)
+            ? SingerManager.Inst.GetSinger(track.SingerId)
+            : null;
 
         if (singer == null || !singer.Loaded) return;
-        string targetExpression = "alt"; 
-        if (!project.expressions.ContainsKey(targetExpression)) return;
 
-        docManager.StartUndoGroup("command.batch.plugin", true);
-        
-        var allPhonemes = part.phonemes.OrderBy(p => p.position).ThenBy(p => p.index).ToList();
-        var phGlobalIndexMap = allPhonemes.Select((p, i) => new { p, i }).ToDictionary(x => x.p, x => x.i);
+        string targetExpression = "alt";
+        if (!doc.TryGetExpression(targetExpression, out _)) return;
+
+        doc.TryGetExpression("clr", out var clrDesc);
+
+        // Gather all resolved RenderPhones from WorkGraph in chronological order
+        var allPhonemes = new List<(int absPos, int noteIndex, string phoneme)>();
+        if (AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var phrases)) {
+            foreach (var phrase in phrases) {
+                foreach (var phone in phrase.phones) {
+                    if (phone.noteIndex < 0) continue;
+                    allPhonemes.Add((phrase.position + phone.position, phone.noteIndex, phone.phoneme));
+                }
+            }
+        }
+        if (allPhonemes.Count == 0) return;
+
+        allPhonemes.Sort((a, b) => a.absPos.CompareTo(b.absPos));
+
+        // Map each noteIndex to its global indices in allPhonemes
+        var globalIndicesByNote = new Dictionary<int, List<int>>();
+        for (int g = 0; g < allPhonemes.Count; g++) {
+            int nIdx = allPhonemes[g].noteIndex;
+            if (!globalIndicesByNote.TryGetValue(nIdx, out var list)) {
+                list = new List<int>();
+                globalIndicesByNote[nIdx] = list;
+            }
+            list.Add(g);
+        }
 
         int modifiedCount = 0;
-        UOto previousOto = null; 
+        UOto previousOto = null;
         int lastGlobalIdx = -2;
-        
-        UNote lastNote = null; 
+        NoteDoc? lastNote = null;
 
-        foreach (var note in sortedNotes) {
-            var notePhonemes = part.phonemes.Where(p => p.Parent == note).OrderBy(p => p.index).ToList();
-            if (notePhonemes.Count == 0) continue;
+        var updatesByNoteId = new Dictionary<Guid, List<NoteExpressionDoc>>();
 
-            if (lastNote != null && note.position > (lastNote.position + lastNote.duration)) {
-                previousOto = null; 
+        foreach (var (noteIndex, note) in targetNotes) {
+            if (!globalIndicesByNote.TryGetValue(noteIndex, out var noteGlobalIndices) || noteGlobalIndices.Count == 0) {
+                continue;
             }
 
-            float?[] pValues = new float?[notePhonemes.Count];
+            if (lastNote != null && note.Position > (lastNote.Position + lastNote.Duration)) {
+                previousOto = null;
+            }
 
-            for (int i = 0; i < notePhonemes.Count; i++) {
-                var ph = notePhonemes[i];
-                string cleanAlias = GetPureAlias(ph.phoneme, singer);
-                
-                int globalIdx = phGlobalIndexMap.ContainsKey(ph) ? phGlobalIndexMap[ph] : -1;
+            var newExps = new List<NoteExpressionDoc>(noteGlobalIndices.Count);
+
+            for (int i = 0; i < noteGlobalIndices.Count; i++) {
+                int globalIdx = noteGlobalIndices[i];
+                string cleanAlias = GetPureAlias(allPhonemes[globalIdx].phoneme, singer);
 
                 if (globalIdx != lastGlobalIdx + 1) {
                     previousOto = null;
@@ -213,8 +251,12 @@ public class AutoContextualAltPlugin : BatchEdit {
                     previousOto = null;
                 }
 
-                string prevCleanAlias = (globalIdx > 0) ? GetPureAlias(allPhonemes[globalIdx - 1].phoneme, singer) : "";
-                string nextCleanAlias = (globalIdx != -1 && globalIdx < allPhonemes.Count - 1) ? GetPureAlias(allPhonemes[globalIdx + 1].phoneme, singer) : "";
+                string prevCleanAlias = (globalIdx > 0)
+                    ? GetPureAlias(allPhonemes[globalIdx - 1].phoneme, singer)
+                    : "";
+                string nextCleanAlias = (globalIdx < allPhonemes.Count - 1)
+                    ? GetPureAlias(allPhonemes[globalIdx + 1].phoneme, singer)
+                    : "";
 
                 if (cleanAlias.EndsWith("-") || cleanAlias.EndsWith("R")) {
                     nextCleanAlias = "";
@@ -226,27 +268,42 @@ public class AutoContextualAltPlugin : BatchEdit {
                 }
 
                 string color = "";
-                var clrExp = note.phonemeExpressions.FirstOrDefault(e => e.abbr == "clr" && e.index == ph.index);
-                if (clrExp != null && project.expressions.TryGetValue("clr", out var clrDesc) && clrDesc.options != null) {
-                    int clrIdx = (int)clrExp.value;
-                    if (clrIdx >= 0 && clrIdx < clrDesc.options.Length) color = clrDesc.options[clrIdx];
+                var clrExp = note.PhonemeExpressions.FirstOrDefault(e => e.Abbr == "clr" && e.Index == i);
+                if (clrExp != null && clrDesc != null && clrDesc.Options != null) {
+                    int clrIdx = (int)clrExp.Value;
+                    if (clrIdx >= 0 && clrIdx < clrDesc.Options.Length) {
+                        color = clrDesc.Options[clrIdx];
+                    }
                 }
 
-                int bestAlt = FindBestAlt(cleanAlias, prevCleanAlias, nextCleanAlias, previousOto, singer, note.tone, color, out UOto newOto);
-                pValues[i] = bestAlt;
+                int bestAlt = FindBestAlt(cleanAlias, prevCleanAlias, nextCleanAlias, previousOto, singer, note.Tone, color, out UOto newOto);
+                newExps.Add(new NoteExpressionDoc(i, targetExpression, bestAlt));
 
                 previousOto = newOto;
                 lastGlobalIdx = globalIdx;
             }
 
-            docManager.ExecuteCmd(new SetNoteExpressionCommand(
-                project, track, part, note, targetExpression, pValues));
-            
+            updatesByNoteId[note.Id] = newExps;
             modifiedCount++;
             lastNote = note;
         }
 
-        docManager.EndUndoGroup();
+        if (updatesByNoteId.Count == 0) return;
+
+        docManager.ExecuteDocEdit(current =>
+            ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var notes = vp.Notes.Select(n => {
+                    if (!updatesByNoteId.TryGetValue(n.Id, out var replacement)) {
+                        return n;
+                    }
+                    var kept = n.PhonemeExpressions.Where(e => e.Abbr != targetExpression).ToList();
+                    kept.AddRange(replacement);
+                    return n with { PhonemeExpressions = kept.ToImmutableArray() };
+                }).ToImmutableArray();
+                return vp with { Notes = notes };
+            }),
+            nameKey: "command.batch.plugin");
+
         Log.Information($"[AutoContextualAlt] Applied strict contextual alt mappings to {modifiedCount} notes.");
     }
 }
