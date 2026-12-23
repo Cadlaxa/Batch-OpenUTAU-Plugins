@@ -1122,10 +1122,10 @@ class Wav2FlacApp(ctk.CTk):
         self.folder_var = ctk.StringVar(value="")
         self.comp_level_var = ctk.IntVar(value=8)
         self.threads_var = ctk.IntVar(value=CPU_DEFAULT_THREADS)
-        self.backup_zip_var = ctk.BooleanVar(value=False)
+        self.backup_zip_var = ctk.BooleanVar(value=True)
         self.mono_var = ctk.BooleanVar(value=True)
         self.recompress_var = ctk.BooleanVar(value=False)
-        self.overwrite_var = ctk.BooleanVar(value=True)
+        self.overwrite_var = ctk.BooleanVar(value=False)
         self.delete_wav_var = ctk.BooleanVar(value=True)
         self.autoscroll_var = ctk.BooleanVar(value=True)
         self.show_tooltips_var = ctk.BooleanVar(value=bool(self.config_data.get("show_tooltips", True)))
@@ -1135,6 +1135,7 @@ class Wav2FlacApp(ctk.CTk):
         self._log_startup_info()
         self.after(50, self._drain_queue)
 
+        # Optional silent GitHub translation auto-update on startup
         gh_url = (self.config_data.get("translations_github_url") or "").strip()
         if self.config_data.get("auto_update_translations") and gh_url:
             self.after(400, lambda: self.start_github_translation_update(gh_url, silent=True))
@@ -1371,7 +1372,7 @@ class Wav2FlacApp(ctk.CTk):
         quick_row = ctk.CTkFrame(perf_card, fg_color="transparent")
         quick_row.pack(fill="x", padx=12, pady=(0, 12))
 
-        one_btn = ctk.CTkButton(
+        self.one_btn = ctk.CTkButton(
             quick_row,
             text="1",
             width=46,
@@ -1381,8 +1382,8 @@ class Wav2FlacApp(ctk.CTk):
             hover_color=COLORS["neutral_hover"],
             command=lambda: self._set_threads(1),
         )
-        one_btn.pack(side="left", padx=(0, 6))
-        self._add_tooltip(one_btn, "tooltips.thread_1")
+        self.one_btn.pack(side="left", padx=(0, 6))
+        self._add_tooltip(self.one_btn, "tooltips.thread_1")
 
         self.half_btn = ctk.CTkButton(
             quick_row,
@@ -1726,9 +1727,28 @@ class Wav2FlacApp(ctk.CTk):
     def _set_running_ui(self, running: bool):
         self.is_running = running
         state_idle = "disabled" if running else "normal"
-        self.start_btn.configure(state=state_idle)
-        self.backup_only_btn.configure(state=state_idle)
-        self.browse_btn.configure(state=state_idle)
+
+        controls = [
+            self.start_btn,
+            self.backup_only_btn,
+            self.browse_btn,
+            self.folder_entry,
+            self.comp_slider,
+            self.one_btn,
+            self.half_btn,
+            self.max_btn,
+            self.chk_backup_zip,
+            self.chk_mono,
+            self.chk_recompress,
+            self.chk_overwrite,
+            self.chk_delete_wav,
+        ]
+        if self.thread_slider is not None:
+            controls.append(self.thread_slider)
+
+        for widget in controls:
+            widget.configure(state=state_idle)
+
         if running:
             self.stop_btn.configure(state="normal", fg_color=COLORS["danger"], text_color="#FFFFFF")
         else:
