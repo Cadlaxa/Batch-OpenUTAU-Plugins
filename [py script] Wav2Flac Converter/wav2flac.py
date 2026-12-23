@@ -36,15 +36,10 @@ except ImportError:
     raise SystemExit("Please install dependencies: pip install soundfile resampy numpy chardet customtkinter pyyaml")
 
 
-# ------------------------------------------------------------------
-# Configuration & Constants
-# ------------------------------------------------------------------
+# Config
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
-
-# Optional: set your default GitHub translations folder URL here, e.g.:
-# "https://github.com/OWNER/REPO/tree/main/translations"
-DEFAULT_TRANSLATIONS_GITHUB_URL = ""
+DEFAULT_TRANSLATIONS_GITHUB_URL = "https://github.com/Cadlaxa/Batch-OpenUTAU-Plugins/tree/main/[py%20script]%20Wav2Flac%20Converter/translations"
 
 
 def _find_translations_dir() -> str:
@@ -136,6 +131,8 @@ FALLBACK_EN = {
         "working": "Working...",
         "backing_up": "Backing up...",
         "converting": "Converting ({threads} threads)...",
+        "renaming": "Renaming features...",
+        "updating_oto": "Updating oto.ini...",
         "stopping": "Stopping...",
         "cancelled": "Cancelled",
         "done": "Done",
@@ -230,15 +227,6 @@ def _deep_merge(base: dict, override: dict) -> dict:
 # GitHub Translation Sync Helpers
 # ------------------------------------------------------------------
 def _parse_github_url(url: str):
-    """Parse a GitHub repo/tree/api/raw URL into an API contents descriptor.
-
-    Supports:
-      - https://github.com/OWNER/REPO/tree/BRANCH/path/to/dir
-      - https://github.com/OWNER/REPO
-      - https://api.github.com/repos/OWNER/REPO/contents/path?ref=BRANCH
-      - https://raw.githubusercontent.com/OWNER/REPO/BRANCH/path/file.yaml
-    Returns tuple: (mode, api_or_raw_url) where mode is 'dir' or 'file', or None.
-    """
     url = url.strip().rstrip("/")
     if not url:
         return None
@@ -258,14 +246,14 @@ def _parse_github_url(url: str):
         if repo.endswith(".git"):
             repo = repo[:-4]
         if len(path_parts) >= 4 and path_parts[2] == "tree":
-            branch = path_parts[3]
-            subpath = "/".join(path_parts[4:])
+            branch = urllib.parse.unquote(path_parts[3])
+            subpath = "/".join(urllib.parse.quote(urllib.parse.unquote(p), safe="") for p in path_parts[4:])
             api = f"https://api.github.com/repos/{owner}/{repo}/contents/{subpath}" if subpath else f"https://api.github.com/repos/{owner}/{repo}/contents"
-            api = f"{api}?ref={urllib.parse.quote(branch)}"
+            api = f"{api}?ref={urllib.parse.quote(branch, safe='')}"
             return ("dir", api)
         if len(path_parts) >= 4 and path_parts[2] == "blob":
-            branch = path_parts[3]
-            subpath = "/".join(path_parts[4:])
+            branch = urllib.parse.quote(urllib.parse.unquote(path_parts[3]), safe="")
+            subpath = "/".join(urllib.parse.quote(urllib.parse.unquote(p), safe="") for p in path_parts[4:])
             raw = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{subpath}"
             return ("file", raw)
         # Repo root: try translations/ folder
@@ -684,7 +672,7 @@ def process_oto_ini(ini_path: str, log_fn=print) -> bool:
     try:
         with open(ini_path, "rb") as f:
             raw = f.read()
-        result = chardet.detect(raw)
+        result = chardet.detect(raw[:65536])
         encoding = result.get("encoding") or "utf-8"
 
         with open(ini_path, "r", encoding=encoding, errors="ignore") as f:
@@ -1134,10 +1122,10 @@ class Wav2FlacApp(ctk.CTk):
         self.folder_var = ctk.StringVar(value="")
         self.comp_level_var = ctk.IntVar(value=8)
         self.threads_var = ctk.IntVar(value=CPU_DEFAULT_THREADS)
-        self.backup_zip_var = ctk.BooleanVar(value=True)
+        self.backup_zip_var = ctk.BooleanVar(value=False)
         self.mono_var = ctk.BooleanVar(value=True)
         self.recompress_var = ctk.BooleanVar(value=False)
-        self.overwrite_var = ctk.BooleanVar(value=False)
+        self.overwrite_var = ctk.BooleanVar(value=True)
         self.delete_wav_var = ctk.BooleanVar(value=True)
         self.autoscroll_var = ctk.BooleanVar(value=True)
         self.show_tooltips_var = ctk.BooleanVar(value=bool(self.config_data.get("show_tooltips", True)))
@@ -1147,7 +1135,6 @@ class Wav2FlacApp(ctk.CTk):
         self._log_startup_info()
         self.after(50, self._drain_queue)
 
-        # Optional silent GitHub translation auto-update on startup
         gh_url = (self.config_data.get("translations_github_url") or "").strip()
         if self.config_data.get("auto_update_translations") and gh_url:
             self.after(400, lambda: self.start_github_translation_update(gh_url, silent=True))
@@ -1757,50 +1744,49 @@ class Wav2FlacApp(ctk.CTk):
         self.ui_queue.put(("progress", current, total, label_key, saved_bytes))
 
     def _append_log(self, level: str, message: str):
+        self._append_logs_batch([(level, message)])
+
+    def _append_logs_batch(self, entries):
+        if not entries:
+            return
         timestamp = datetime.now().strftime("%H:%M:%S")
+        valid_tags = ("OK", "INFO", "SKIP", "WARN", "ERROR", "HEAD", "DIM")
         self.terminal.configure(state="normal")
-        self.terminal.insert("end", f"[{timestamp}] ", "TIME")
-        tag = level if level in ("OK", "INFO", "SKIP", "WARN", "ERROR", "HEAD", "DIM") else "INFO"
-        self.terminal.insert("end", f"{message}\n", tag)
+        for level, message in entries:
+            self.terminal.insert("end", f"[{timestamp}] ", "TIME")
+            tag = level if level in valid_tags else "INFO"
+            self.terminal.insert("end", f"{message}\n", tag)
         self.terminal.configure(state="disabled")
         if self.autoscroll_var.get():
             self.terminal.see("end")
 
     def _drain_queue(self):
+        log_batch = []
+        latest_progress = None
+        processed = 0
+        max_per_tick = 200
+        has_more = False
+
         try:
-            while True:
+            while processed < max_per_tick:
                 item = self.ui_queue.get_nowait()
+                processed += 1
                 kind = item[0]
                 if kind == "log":
                     _, level, message = item
-                    self._append_log(level, message)
+                    log_batch.append((level, message))
                 elif kind == "progress":
-                    _, current, total, label_key, saved_bytes = item
-                    frac = (current / total) if total > 0 else 0
-                    self.progress_bar.set(frac)
-                    self.percent_lbl.configure(text=f"{int(frac * 100)}%")
-                    elapsed = time.time() - self.start_time if self.start_time else 0
-                    mins, secs = divmod(int(elapsed), 60)
-                    extra = (
-                        self.i18n.t("status.progress_saved", mb=saved_bytes / (1024 * 1024))
-                        if saved_bytes > 0
-                        else ""
-                    )
-                    label = self.i18n.t(f"status.{label_key}")
-                    self.progress_lbl.configure(
-                        text=self.i18n.t(
-                            "status.progress_text",
-                            label=label,
-                            current=current,
-                            total=total,
-                            extra=extra,
-                            time=f"{mins:02d}:{secs:02d}",
-                        )
-                    )
+                    latest_progress = item
                 elif kind == "status":
+                    if log_batch:
+                        self._append_logs_batch(log_batch)
+                        log_batch.clear()
                     _, key, color, kwargs = item
                     self._set_status(key, color, **kwargs)
                 elif kind == "gh_translations_done":
+                    if log_batch:
+                        self._append_logs_batch(log_batch)
+                        log_batch.clear()
                     _, result, silent, on_done = item
                     if result["ok"]:
                         self.i18n.load(self.i18n.current_lang)
@@ -1817,15 +1803,44 @@ class Wav2FlacApp(ctk.CTk):
                     if callable(on_done):
                         on_done(result)
                 elif kind == "done":
+                    if log_batch:
+                        self._append_logs_batch(log_batch)
+                        log_batch.clear()
                     _, title, summary, cancelled = item
                     self._set_running_ui(False)
                     self._set_status("cancelled" if cancelled else "done", COLORS["warn"] if cancelled else COLORS["ok"])
                     if not cancelled:
                         messagebox.showinfo(title, summary)
+            has_more = not self.ui_queue.empty()
         except queue.Empty:
             pass
         finally:
-            self.after(50, self._drain_queue)
+            if log_batch:
+                self._append_logs_batch(log_batch)
+            if latest_progress is not None:
+                _, current, total, label_key, saved_bytes = latest_progress
+                frac = (current / total) if total > 0 else 0
+                self.progress_bar.set(frac)
+                self.percent_lbl.configure(text=f"{int(frac * 100)}%")
+                elapsed = time.time() - self.start_time if self.start_time else 0
+                mins, secs = divmod(int(elapsed), 60)
+                extra = (
+                    self.i18n.t("status.progress_saved", mb=saved_bytes / (1024 * 1024))
+                    if saved_bytes > 0
+                    else ""
+                )
+                label = self.i18n.t(f"status.{label_key}")
+                self.progress_lbl.configure(
+                    text=self.i18n.t(
+                        "status.progress_text",
+                        label=label,
+                        current=current,
+                        total=total,
+                        extra=extra,
+                        time=f"{mins:02d}:{secs:02d}",
+                    )
+                )
+            self.after(20 if has_more else 50, self._drain_queue)
 
     # ------------------------------------------------------------------
     # Jobs
@@ -1919,7 +1934,7 @@ class Wav2FlacApp(ctk.CTk):
             f"Delete WAV: {opts['delete_wav']}",
         )
 
-        # Step 1: Optional ZIP backup
+        # Optional ZIP backup
         backup_path = None
         if opts["backup_zip"]:
             self.ui_queue.put(("status", "backing_up", COLORS["accent"], {}))
@@ -1947,7 +1962,7 @@ class Wav2FlacApp(ctk.CTk):
                 ))
                 return
 
-        # Step 2: Scan files
+        # Scan files
         target_files, oto_inis = scan_voicebank(folder, opts["recompress_flac"])
         total = len(target_files)
         converted = 0
@@ -2008,7 +2023,8 @@ class Wav2FlacApp(ctk.CTk):
             ))
             return
 
-        # Step 3: Rename feature files
+        # Rename feature files
+        self.ui_queue.put(("status", "renaming", COLORS["accent"], {}))
         renamed_count = rename_wav_in_filenames(folder, opts["overwrite"], self._thread_log)
 
         if total == 0 and renamed_count == 0 and not oto_inis:
@@ -2021,11 +2037,14 @@ class Wav2FlacApp(ctk.CTk):
             ))
             return
 
-        # Step 4: Update oto.ini files
+        # Update oto.ini files
         updated_inis = 0
-        for ini in oto_inis:
-            if process_oto_ini(ini, self._thread_log):
-                updated_inis += 1
+        if oto_inis:
+            self.ui_queue.put(("status", "updating_oto", COLORS["accent"], {}))
+            for idx, ini in enumerate(oto_inis, 1):
+                if process_oto_ini(ini, self._thread_log):
+                    updated_inis += 1
+                self._thread_progress(idx, len(oto_inis), "updating_oto", total_saved_bytes)
 
         elapsed = time.time() - self.start_time if self.start_time else 0
         mins, secs = divmod(int(elapsed), 60)

@@ -1,4 +1,6 @@
 {
   "language": "en",
-  "show_tooltips": true
+  "show_tooltips": true,
+  "translations_github_url": "https://github.com/Cadlaxa/Batch-OpenUTAU-Plugins/tree/main/[py%20script]%20Wav2Flac%20Converter/translations",
+  "auto_update_translations": true
 }
