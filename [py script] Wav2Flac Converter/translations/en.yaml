@@ -1,0 +1,112 @@
+meta:
+  language_name: "English"
+
+app:
+  title: "WAV → FLAC Converter  •  Voicebank Tool"
+  heading: "WAV → FLAC"
+  subtitle: "Batch 44.1 kHz / 16-bit  •  oto.ini & feature safe"
+  settings_btn: "⚙ Settings"
+
+sections:
+  folder: "VOICEBANK FOLDER"
+  performance: "ENCODING & PERFORMANCE"
+  options: "OPTIONS"
+  terminal: "TERMINAL"
+
+controls:
+  folder_placeholder: "Select a voicebank folder..."
+  browse: "Browse"
+  comp_level: "FLAC Compression Level"
+  level_label: "Level {level}{note}"
+  level_fastest: " (Fastest)"
+  level_smallest: " (Smallest)"
+  worker_threads: "Worker Threads"
+  threads_label: "{count} / {max} threads"
+  threads_half: "Half ({count})"
+  threads_max: "Max ({count})"
+  backup_zip: "Backup voicebank as .zip copy"
+  mono: "Downmix stereo to mono"
+  recompress: "Re-compress existing FLACs"
+  overwrite: "Overwrite existing FLAC / features"
+  delete_wav: "Delete original WAVs after convert"
+  start: "Start Conversion"
+  backup_only: "Backup Only (.zip)"
+  cancel: "Cancel"
+  autoscroll: "Auto-scroll"
+  copy: "Copy"
+  clear: "Clear"
+
+status:
+  ready: "Ready"
+  copied: "Copied!"
+  running: "Running"
+  working: "Working..."
+  backing_up: "Backing up..."
+  converting: "Converting ({threads} threads)..."
+  stopping: "Stopping..."
+  cancelled: "Cancelled"
+  done: "Done"
+  idle_progress: "Idle  •  Select a voicebank folder to begin"
+  label_backing_up: "Backing up"
+  label_converting: "Converting"
+  progress_text: "{label}: {current} / {total}{extra} • {time}"
+  progress_saved: " • Saved {mb:.2f} MB"
+
+tooltips:
+  settings_btn: "Open preferences to change language or toggle tooltips."
+  folder_entry: "Path to the UTAU / OpenUtau voicebank folder to process."
+  browse: "Choose the voicebank folder from your computer."
+  comp_slider: "FLAC lossless compression from 0 (fastest) to 8 (smallest file size)."
+  thread_slider: "Number of parallel worker threads used for conversion (default is half your CPU threads)."
+  thread_1: "Use a single worker thread (lowest CPU usage)."
+  thread_half: "Reset worker threads to half of your CPU's logical threads."
+  thread_max: "Use all logical CPU threads for maximum speed."
+  backup_zip: "Creates a .zip backup copy beside the voicebank folder before modifying any files."
+  mono: "Averages stereo channels into mono to roughly halve file size."
+  recompress: "Re-encodes existing .flac files in place and keeps them only if smaller (or if Overwrite is on)."
+  overwrite: "Overwrite existing .flac files, renamed feature files, and keep re-compressed FLACs even if larger."
+  delete_wav: "Removes original .wav files after successful conversion to .flac."
+  start: "Start backup (if enabled), audio conversion, feature renaming, and oto.ini updates."
+  backup_only: "Create a .zip backup copy of the selected voicebank without converting any audio."
+  cancel: "Request cancellation after currently active files finish processing."
+  autoscroll: "Automatically scroll the terminal to the latest log line."
+  copy: "Copy all terminal output to the clipboard."
+  clear: "Clear all lines from the terminal view."
+
+settings:
+  title: "Settings"
+  heading: "Settings"
+  language: "Language"
+  language_hint: "Loaded from: {path}"
+  show_tooltips: "Show hover tooltips"
+  reload: "Reload Languages"
+  close: "Close"
+  yaml_missing: "Install PyYAML ('pip install pyyaml') to load .yaml translation files."
+
+dialogs:
+  select_folder_title: "Select Voicebank Folder"
+  invalid_folder_title: "Invalid Folder"
+  invalid_folder_msg: "Please select a valid voicebank folder first."
+  backup_complete_title: "Backup Complete"
+  backup_complete_msg: "Saved backup copy:\n{path}\n({mb:.2f} MB)"
+  backup_stopped_title: "Backup Stopped"
+  backup_stopped_msg: "Backup was cancelled or failed."
+  cancelled_title: "Cancelled"
+  cancelled_backup_msg: "Cancelled during backup."
+  cancelled_convert_msg: "Batch conversion was cancelled."
+  backup_failed_title: "Backup Failed"
+  backup_failed_msg: "Backup failed; conversion aborted."
+  no_files_title: "No Files"
+  no_files_msg: "No WAV/FLAC files or related files found."
+  done_title: "Done"
+  done_msg: |
+    Elapsed: {time}
+    Audio files processed: {total}
+    Converted: {converted}
+    Re-compressed: {recompressed}
+    Skipped: {skipped}
+    Errors: {errors}
+    Space saved: {mb:.2f} MB
+    Renamed feature files: {renamed}
+    Updated oto.ini files: {inis}
+  done_backup_suffix: "\n\nBackup ZIP:\n{path}"

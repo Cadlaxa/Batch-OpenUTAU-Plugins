@@ -1,0 +1,112 @@
+meta:
+  language_name: "Filipino"
+
+app:
+  title: "WAV → FLAC Converter  •  Voicebank Tool"
+  heading: "WAV → FLAC"
+  subtitle: "Batch 44.1 kHz / 16-bit  •  ligtas para sa oto.ini at feature files"
+  settings_btn: "⚙ Settings"
+
+sections:
+  folder: "FOLDER NG VOICEBANK"
+  performance: "ENCODING AT BILIS"
+  options: "MGA OPSYON"
+  terminal: "TERMINAL"
+
+controls:
+  folder_placeholder: "Pumili ng folder ng voicebank..."
+  browse: "Pumili"
+  comp_level: "FLAC Compression Level"
+  level_label: "Antas {level}{note}"
+  level_fastest: " (Pinakamabilis)"
+  level_smallest: " (Pinakamaliit)"
+  worker_threads: "Worker Threads"
+  threads_label: "{count} / {max} threads"
+  threads_half: "Kalahati ({count})"
+  threads_max: "Max ({count})"
+  backup_zip: "I-backup ang voicebank bilang .zip na kopya"
+  mono: "Gawing mono ang stereo"
+  recompress: "I-recompress ang mga kasalukuyang FLAC"
+  overwrite: "I-overwrite ang mga kasalukuyang FLAC / feature"
+  delete_wav: "Burahin ang orihinal na WAV pagkatapos i-convert"
+  start: "Simulan ang Conversion"
+  backup_only: "Backup Lang (.zip)"
+  cancel: "Kanselahin"
+  autoscroll: "Auto-scroll"
+  copy: "Kopyahin"
+  clear: "Linisin"
+
+status:
+  ready: "Handa"
+  copied: "Nakopya!"
+  running: "Tumatakbo"
+  working: "Pinoproseso..."
+  backing_up: "Nagba-backup..."
+  converting: "Nagko-convert ({threads} threads)..."
+  stopping: "Pinipigilan..."
+  cancelled: "Kinansela"
+  done: "Tapos na"
+  idle_progress: "Naka-standby  •  Pumili ng voicebank folder para magsimula"
+  label_backing_up: "Nagba-backup"
+  label_converting: "Nagko-convert"
+  progress_text: "{label}: {current} / {total}{extra} • {time}"
+  progress_saved: " • Natipid {mb:.2f} MB"
+
+tooltips:
+  settings_btn: "Buksan ang settings para palitan ang wika o i-on/off ang tooltips."
+  folder_entry: "Lokasyon ng UTAU / OpenUtau voicebank folder na ipoproseso."
+  browse: "Pumili ng voicebank folder mula sa iyong computer."
+  comp_slider: "FLAC lossless compression mula 0 (pinakamabilis) hanggang 8 (pinakamaliit na file)."
+  thread_slider: "Bilang ng sabay-sabay na threads sa conversion (kalahati ng CPU threads ang default)."
+  thread_1: "Gumamit ng isang thread lang (pinakamababang gamit sa CPU)."
+  thread_half: "Ibalik sa kalahati ng logical threads ng CPU."
+  thread_max: "Gamitin ang lahat ng CPU threads para sa pinakamabilis na proseso."
+  backup_zip: "Gumagawa ng .zip backup sa tabi ng voicebank folder bago baguhin ang anumang file."
+  mono: "Pinagsasama ang stereo channels sa mono para halos kalahati ang laki ng file."
+  recompress: "Muling kino-compress ang mga .flac file at pinapalitan lang kung mas maliit (o naka-on ang Overwrite)."
+  overwrite: "Pinapalitan ang mga kasalukuyang .flac, feature files, at pinapanatili ang re-compressed FLAC kahit mas malaki."
+  delete_wav: "Binubura ang orihinal na .wav files kapag matagumpay nang na-convert sa .flac."
+  start: "Simulan ang backup (kung naka-on), conversion, pag-rename ng feature files, at pag-update ng oto.ini."
+  backup_only: "Gumawa lang ng .zip backup ng voicebank nang hindi nagko-convert."
+  cancel: "Kanselahin ang proseso pagkatapos ng mga kasalukuyang file."
+  autoscroll: "Awtomatikong i-scroll ang terminal sa pinakabagong log."
+  copy: "Kopyahin ang lahat ng laman ng terminal sa clipboard."
+  clear: "Burahin ang lahat ng linya sa terminal."
+
+settings:
+  title: "Settings"
+  heading: "Settings"
+  language: "Wika"
+  language_hint: "Mula sa: {path}"
+  show_tooltips: "Ipakita ang tooltips"
+  reload: "I-reload ang Wika"
+  close: "Isara"
+  yaml_missing: "I-install ang PyYAML ('pip install pyyaml') para mabasa ang .yaml translation files."
+
+dialogs:
+  select_folder_title: "Pumili ng Folder ng Voicebank"
+  invalid_folder_title: "Hindi Wastong Folder"
+  invalid_folder_msg: "Mangyaring pumili muna ng wastong voicebank folder."
+  backup_complete_title: "Tapos na ang Backup"
+  backup_complete_msg: "Nai-save ang backup na kopya:\n{path}\n({mb:.2f} MB)"
+  backup_stopped_title: "Natigil ang Backup"
+  backup_stopped_msg: "Kinansela o nabigo ang backup."
+  cancelled_title: "Kinansela"
+  cancelled_backup_msg: "Kinansela habang nagba-backup."
+  cancelled_convert_msg: "Kinansela ang batch conversion."
+  backup_failed_title: "Nabigo ang Backup"
+  backup_failed_msg: "Nabigo ang backup; hindi itinuloy ang conversion."
+  no_files_title: "Walang File"
+  no_files_msg: "Walang nahanap na WAV/FLAC o kaugnay na file."
+  done_title: "Tapos na"
+  done_msg: |
+    Oras na lumipas: {time}
+    Mga audio file na naproseso: {total}
+    Na-convert: {converted}
+    Na-recompress: {recompressed}
+    Nilaktawan: {skipped}
+    Mga error: {errors}
+    Espasyong natipid: {mb:.2f} MB
+    Na-rename na feature files: {renamed}
+    Na-update na oto.ini files: {inis}
+  done_backup_suffix: "\n\nBackup ZIP:\n{path}"
